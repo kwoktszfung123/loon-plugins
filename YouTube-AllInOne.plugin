@@ -1,6 +1,6 @@
 #!name = YouTube + YT Music 二合一去广告
 #!desc = 整合 teaoea（主站 YouTube 去广告/后台播放/字幕翻译/UP主屏蔽）与 Maasea/可莉（YouTube Music 去广告/后台播放/底栏精简/歌词翻译）。采用 User-Agent 精准分流机制：youtubemusic 仅执行 Maasea 逻辑，主站 com.google.ios.youtube 仅执行 teaoea 逻辑，杜绝双脚本冲突。需开启 MitM（建议启用 MitM over HTTP/2）并信任证书。
-#!author = teaoea, Maasea, Kelee (Merged All-in-One)
+#!author = kwoktszfung123, Gemini 4 Carbon & Gemini 4 Neon (Based on teaoea & Maasea)
 #!icon = https://raw.githubusercontent.com/teaoea/shell/main/plugins/YouTube/assets/youtube.png
 #!homepage = https://github.com/kwoktszfung123/loon-plugins
 #!tag = YouTube,YouTube Music,去广告

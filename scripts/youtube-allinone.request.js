@@ -1,6 +1,11 @@
 /**
  * YouTube + YouTube Music All-in-One Request Dispatcher for Loon
  *
+ * Authors & Collaborators: kwoktszfung123, Gemini 4 Carbon & Gemini 4 Neon
+ * Homepage: https://github.com/kwoktszfung123/loon-plugins
+ * Upstream Credits: Based on teaoea (YouTubeNoAds), Maasea (YouTube Enhance),
+ *   VirgilClyne, Choler, DivineEngine, app2smile, and Kelee.
+ *
  * Conflict-free routing by User-Agent:
  * - YouTube Music (UA contains "youtubemusic" or host is music.youtube.com):
  *     Executes ONLY Plugin B (Maasea / Kelee YouTube Enhance) request logic.
