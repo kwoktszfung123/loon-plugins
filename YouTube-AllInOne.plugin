@@ -1,0 +1,69 @@
+#!name = YouTube + YT Music 二合一去广告
+#!desc = 整合 teaoea（主站 YouTube 去广告/后台播放/字幕翻译/UP主屏蔽）与 Maasea/可莉（YouTube Music 去广告/后台播放/底栏精简/歌词翻译）。采用 User-Agent 精准分流机制：youtubemusic 仅执行 Maasea 逻辑，主站 com.google.ios.youtube 仅执行 teaoea 逻辑，杜绝双脚本冲突。需开启 MitM（建议启用 MitM over HTTP/2）并信任证书。
+#!author = teaoea, Maasea, Kelee (Merged All-in-One)
+#!icon = https://raw.githubusercontent.com/teaoea/shell/main/plugins/YouTube/assets/youtube.png
+#!homepage = https://github.com/kwoktszfung123/loon-plugins
+#!tag = YouTube,YouTube Music,去广告
+
+[Argument]
+# --- 主站 YouTube (teaoea) 参数 ---
+background_playback = switch,false,tag=[YT] 后台播放,desc=开启后允许主站 YouTube 普通视频在切换 App 或锁屏后继续播放音频；直播和受限内容仍由 YouTube 决定
+playback_region = select,"original","CN","HK","TW","US","JP","KR","SG","GB","DE","RU",tag=[YT] 播放请求地区,desc=original 保持原地区；仅修改客户端 gl 参数，不改变出口 IP
+translation_enabled = switch,false,tag=[YT] 字幕翻译,desc=开启后将主站 YouTube 已有字幕翻译为所选目标语言；关闭时保留原字幕请求
+translation_target = select,"zh-CN","en-US",tag=[YT] 字幕目标语言,desc=仅转换主站 YouTube 已有字幕轨道（zh-CN 或 en-US）
+hide_home_shorts = switch,false,tag=[YT] 隐藏首页 Shorts,desc=开启后移除主站 YouTube 首页 Shorts 推荐区；保留底部 Shorts 入口和其他页面
+blocked_channels = input,"",tag=[YT] UP 主屏蔽名单,desc=多个频道 ID、@账号或完整频道名称用空格分隔；留空不生效
+blocked_channels_url = input,"",tag=[YT] 远程 UP 主名单 URL,desc=填写公开 HTTPS 文本直链如 GitHub Raw；每小时更新本地缓存，与手动名单合并，留空停用
+log_enabled = switch,false,tag=[YT] 日志工具,desc=开启后首次命中请求自动开始并通知日志入口；关闭后清空日志并停用采样
+quality_research = switch,false,tag=[YT] 画质研究采样,desc=仅日志工具开启时生效；读取小型媒体 POST 请求用于对照研究
+media_capture_mode = select,"headers","full",tag=[YT] 媒体采样方式,desc=仅日志工具开启时生效；headers 只记响应头；full 读取完整响应
+log_level = select,"info","debug","warn","error",tag=[YT] 日志保存级别,desc=设置主站 YouTube 脚本日志保存级别
+capture_budget = select,"32","16","64",tag=[YT] 日志容量 MB,desc=达到上限停止记录，保留已有样本
+
+# --- YouTube Music (Maasea / 可莉) 参数 ---
+blockUpload = switch,true,tag=[YT Music] 隐藏上传按钮,desc=隐藏 YouTube Music 底栏的上传按钮
+blockImmersive = switch,true,tag=[YT Music] 隐藏选段按钮,desc=隐藏 YouTube Music 底栏的选段（Samples）按钮
+blockShorts = switch,false,tag=[YT Music] 隐藏 Shorts 按钮,desc=若适用，隐藏底栏 Shorts 按钮
+captionLang = select,"off","zh-Hans","zh-Hant","ja","ko","en",tag=[YT Music] 歌词/字幕翻译语言,desc=设置 YouTube Music 歌词翻译目标语言，off 为关闭翻译
+debug = switch,false,tag=[YT Music] 启用调试模式,desc=开启 YouTube Music 脚本调试日志
+
+[Rule]
+# 拒绝 YouTube API 与媒体域名的 UDP/QUIC，促使回退到可被 MitM/脚本检查的 TCP
+AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN,youtubei-att.googleapis.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+AND,((DOMAIN-SUFFIX,googlevideo.com),(PROTOCOL,QUIC)),REJECT
+AND,((DOMAIN-SUFFIX,googlevideo.com),(PROTOCOL,UDP),(DEST-PORT,443)),REJECT
+
+[Rewrite]
+# 仅主站 YouTube App (com.google.ios.youtube/) 初始化 POST 返回内置空白视频，不干扰 YouTube Music
+request if ${url} ~= /^https:\/\/[a-z0-9-]+\.googlevideo\.com\/initplayback(?:\?[^#]*)?$/i && ${request.method} == "POST" && ${request.header['User-Agent']} ~= /(?:^|\s)com\.google\.ios\.youtube\//i then reject_video(200)
+# 清除媒体源 Alt-Svc 响应头，避免客户端重试 HTTP/3 (QUIC)
+^https://(?:[\w-]+\.)*googlevideo\.com(?::443)?/ response-header-replace Alt-Svc clear
+
+[Script]
+# --- 主站 YouTube 定时/手动更新 UP 主屏蔽名单 ---
+cron "0 * * * *" script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js,timeout=15,argument=[{blocked_channels_url}],tag=YouTube 定时更新 UP 主名单
+generic script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js,timeout=15,argument=[{blocked_channels_url}],tag=YouTube 更新 UP 主名单,img-url=person.crop.circle.badge.xmark.system
+
+# --- 主站 YouTube 字幕翻译请求 ---
+http-request ^https:\/\/(?:www\.|m\.)?youtube\.com\/api\/timedtext\?[^#]+$ script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js,requires-body=false,timeout=15,enable={translation_enabled},argument=[{translation_enabled},{translation_target}],tag=YouTube 字幕目标语言
+
+# --- YouTube Music 初始化播放请求（仅匹配 youtubemusic UA，由 Maasea 处理） ---
+request if ${url} ~= /^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*/i && ${request.header['User-Agent']} ~= /youtubemusic/i then script("https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js", {${blockUpload}, ${blockShorts}, ${blockImmersive}, ${captionLang}, ${debug}}) with requires_body=true, binary_body_mode=true, timeout=30, tag="YT Music 请求初始化"
+
+# --- 主站 YouTube 画质研究与日志采样（默认关闭） ---
+request if ${url} ~= /^https:\/\/[\w-]+\.googlevideo\.com\/videoplayback(?:\?[^#]*)?$/i && ${request.method} == "POST" && ${log_enabled} == true && ${quality_research} == true then script("https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js", {${log_enabled}, ${log_level}, ${capture_budget}, ${quality_research}}) with requires_body=true, binary_body_mode=true, timeout=15, tag="YouTube 画质研究请求采样"
+http-request ^https:\/\/(?:youtubei(?:-att)?\.googleapis\.com|(?:www\.|m\.|music\.)?youtube\.com)\/youtubei\/v1\/(?:browse|next|search|reel\/reel_watch_sequence)(?:\?[^#]*)?$|^https:\/\/[\w-]+\.googlevideo\.com\/videoplayback\?[^#]*$|^http:\/\/youtube-logs\.invalid(?::80)?(?:\/[^#]*)?$|^https:\/\/[\w-]+\.googlevideo\.com\/initplayback(?:\?[^#]*)?$ script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js,requires-body=false,timeout=15,enable={log_enabled},argument=[{log_enabled},{log_level},{capture_budget},{background_playback},{media_capture_mode},{quality_research}],tag=YouTube 日志记录与导出
+
+# --- 统一请求分流：log_event / player / get_watch / ad_break（内置 UA 分流，零冲突） ---
+http-request ^https:\/\/(?:youtubei(?:-att)?\.googleapis\.com|(?:www\.|m\.|music\.)?youtube\.com)\/youtubei\/v1\/(?:log_event|player|get_watch|player\/ad_break)(?:\?[^#]*)?$ script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.request.js,requires-body=true,binary-body-mode=true,timeout=30,argument=[{log_enabled},{log_level},{capture_budget},{playback_region},{blockUpload},{blockShorts},{blockImmersive},{captionLang},{debug}],tag=YouTube All-in-One 请求分流处理
+
+# --- 主站 YouTube 媒体响应日志采样（默认关闭） ---
+response if ${url} ~= /^https:\/\/[\w-]+\.googlevideo\.com\/(?:videoplayback|initplayback)(?:\?[^#]*)?$/i && ${log_enabled} == true && ${media_capture_mode} == "full" then script("https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.response.js", {${log_enabled}, ${log_level}, ${capture_budget}, ${media_capture_mode}}) with requires_body=true, binary_body_mode=true, timeout=30, tag="YouTube 完整媒体开发采样"
+http-response ^https:\/\/[\w-]+\.googlevideo\.com\/(?:videoplayback|initplayback)(?:\?[^#]*)?$ script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.response.js,requires-body=false,timeout=15,enable={log_enabled},argument=[{log_enabled},{log_level},{capture_budget}],tag=YouTube 日志媒体响应记录
+
+# --- 统一响应分流：所有 youtubei/v1/* 核心接口（内置 UA 分流，同一封包绝不重复处理） ---
+http-response ^https:\/\/(?:youtubei(?:-att)?\.googleapis\.com|(?:www\.|m\.|music\.)?youtube\.com)\/youtubei\/v1\/(?:browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config)(?:\?[^#]*)?$ script-path=https://raw.githubusercontent.com/kwoktszfung123/loon-plugins/main/scripts/youtube-allinone.response.js,requires-body=true,binary-body-mode=true,timeout=30,argument=[{log_enabled},{log_level},{capture_budget},{hide_home_shorts},{blocked_channels},{blocked_channels_url},{background_playback},{quality_research},{blockUpload},{blockShorts},{blockImmersive},{captionLang},{debug}],tag=YouTube All-in-One 响应分流处理
+
+[MitM]
+hostname = youtubei.googleapis.com, youtubei-att.googleapis.com, youtube.com, www.youtube.com, m.youtube.com, music.youtube.com, *.googlevideo.com
